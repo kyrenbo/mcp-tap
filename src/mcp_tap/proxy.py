@@ -95,7 +95,8 @@ class TapProxy:
         self.frames += 1
         self.renderer.render(frame)
         if self.recorder is not None:
-            self.recorder.record(raw, direction, frame.kind, frame.method or '')
+            self.recorder.record(raw, direction, frame.kind,
+                                 frame.method or '', msg_id=frame.msg_id)
 
     async def _shutdown(self):
         self._stopping = True
@@ -111,13 +112,14 @@ class TapProxy:
 
 
 def run_tap(server_cmd: list[str], quiet: bool = False,
-            record_path: str | None = None) -> int:
+            record_path: str | None = None,
+            filter_substr: str | None = None) -> int:
     """同步入口：组装渲染器/录制器并启动代理"""
     if not server_cmd:
         print('错误：-- 之后必须提供目标 MCP server 的启动命令', file=sys.stderr)
         return 2
 
-    renderer = Renderer(quiet=quiet)
+    renderer = Renderer(quiet=quiet, filter_substr=filter_substr)
     recorder = Recorder(record_path) if record_path else None
     if recorder is not None:
         recorder.start()

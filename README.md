@@ -52,8 +52,14 @@ mcp-tap -- python -m your_mcp_server --your-args
 # 录制会话
 mcp-tap --record session.jsonl -- python -m your_mcp_server
 
-# 查看录制摘要
+# 查看录制摘要（含请求耗时统计：按 id 配对请求/响应，平均/最慢/Top3）
 mcp-tap --summary session.jsonl
+
+# 摘要以 JSON 输出（机器可读，agent 解析友好）
+mcp-tap --summary session.jsonl --json
+
+# 只渲染关心的帧（子串过滤，录制仍全量不丢数据）
+mcp-tap --filter tools/call -- python -m your_mcp_server
 ```
 
 **接入 AI 客户端**（让 Claude Desktop / Qoder 等经由 tap 启动你的 server）：

@@ -26,15 +26,21 @@ class Renderer:
     """把 Frame 渲染为一行彩色调试输出"""
 
     def __init__(self, quiet: bool = False, show_ts: bool = True,
-                 out=None):
+                 out=None, filter_substr: str | None = None):
         self.quiet = quiet
         self.show_ts = show_ts
+        self.filter_substr = (filter_substr or '').lower() or None
         self.start = time.time()
         self._out = out or sys.stderr
 
     def render(self, frame: Frame):
         if self.quiet:
             return
+        if self.filter_substr and frame.kind != 'empty':
+            # 过滤只影响渲染：method/summary 任一命中即显示（录制仍全量）
+            haystack = f'{frame.method or ""} {frame.summary or ""}'.lower()
+            if self.filter_substr not in haystack:
+                return
         ts = f'{time.time() - self.start:7.2f}s ' if self.show_ts else ''
         if frame.kind == 'empty':
             return
