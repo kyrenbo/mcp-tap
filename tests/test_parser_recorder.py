@@ -89,3 +89,95 @@ class TestRecorder:
         import pytest
         with pytest.raises(ValueError, match='不是合法 JSON'):
             load_recording(path)
+
+
+class TestLatencySummary:
+    def _write_session(self, tmp_path):
+        """一条完整请求/响应会话（带 id）+ 一条无 id 通知"""
+        r = Recorder(tmp_path / 's.jsonl')
+        r.start()
+        r.record('{"id":"1","method":"tools/call"}', 'C->S', 'request',
+                 'tools/call', msg_id='1')
+        r.record('{"id":"1","result":{}}', 'S->C', 'response', '',
+                 msg_id='1')
+        r.record('{"method":"notify/x"}', 'C->S', 'notification', 'notify/x')
+        r.stop()
+        return tmp_path / 's.jsonl'
+
+    def test_latency_paired_by_id(self, tmp_path):
+        path = self._write_session(tmp_path)
+        # 手工改时间制造可控耗时：请求 t 需与响应 t 差值——直接改文件
+        import json
+        lines = path.read_text(encoding='utf-8').splitlines()
+        entries = [json.loads(line) for line in lines]
+        for e in entries:
+            if e.get('kind') == 'request':
+                e['t'] = 1.0
+            if e.get('kind') == 'response':
+                e['t'] = 2.5
+        path.write_text('\n'.join(json.dumps(e, ensure_ascii=False) for e in entries),
+                        encoding='utf-8')
+        info = summary_of(path)
+        lat = info['latency']
+        assert lat['count'] == 1
+        assert lat['avg_sec'] == 1.5
+        assert lat['max_sec'] == 1.5
+        assert lat['slowest'][0]['method'] == 'tools/call'
+
+    def test_unpaired_response_ignored(self, tmp_path):
+        r = Recorder(tmp_path / 'u.jsonl')
+        r.start()
+        r.record('{"id":"9","result":{}}', 'S->C', 'response', '', msg_id='9')
+        r.stop()
+        info = summary_of(tmp_path / 'u.jsonl')
+        assert info['latency']['count'] == 0
+
+    def test_old_format_without_id_still_loads(self, tmp_path):
+        """旧格式录制（无 id）向后兼容：可加载，只是不参与配对"""
+        p = tmp_path / 'old.jsonl'
+        p.write_text(
+            '{"t":0,"dir":"META"}\n'
+            '{"t":1,"dir":"C->S","kind":"request","method":"x","raw":"{}"}\n',
+            encoding='utf-8')
+        info = summary_of(p)
+        assert info['frames'] == 1
+        assert info['latency']['count'] == 0
+
+
+class TestRenderFilter:
+    def _frame(self, method='tools/call', summary='调用工具'):
+        from mcp_tap.parser import Frame
+        f = Frame(raw='{}', direction='C->S')
+        f.ok = True
+        f.kind = 'request'
+        f.method = method
+        f.summary = summary
+        return f
+
+    def _captured_out(self):
+        import io
+        return io.StringIO()
+
+    def test_filter_blocks_non_matching(self):
+        import io
+        out = io.StringIO()
+        from mcp_tap.render import Renderer
+        r = Renderer(out=out, filter_substr='tools/list')
+        r.render(self._frame(method='tools/call', summary='调用工具'))
+        assert out.getvalue() == ''
+
+    def test_filter_passes_matching(self):
+        import io
+        out = io.StringIO()
+        from mcp_tap.render import Renderer
+        r = Renderer(out=out, filter_substr='tools/call')
+        r.render(self._frame(method='tools/call', summary='调用工具'))
+        assert '调用工具' in out.getvalue()
+
+    def test_filter_matches_summary_too(self):
+        import io
+        out = io.StringIO()
+        from mcp_tap.render import Renderer
+        r = Renderer(out=out, filter_substr='出错')
+        r.render(self._frame(method='zzz', summary='请求出错，降级'))
+        assert '出错' in out.getvalue()
