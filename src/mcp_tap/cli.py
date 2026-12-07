@@ -18,6 +18,7 @@ AI 客户端配置（让 Claude Desktop / Qoder 等经由 tap 启动你的 serve
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from .recorder import summary_of
@@ -34,6 +35,10 @@ def main() -> int:
                         help='只录制不渲染（配合 --record 使用）')
     parser.add_argument('--summary', metavar='FILE',
                         help='查看录制文件摘要后退出')
+    parser.add_argument('--json', action='store_true',
+                        help='摘要以 JSON 输出（机器可读，配合 --summary 使用）')
+    parser.add_argument('--filter', metavar='SUBSTR',
+                        help='只渲染 method 含此子串的帧（录制仍全量；代理模式用）')
     parser.add_argument('--version', action='version', version='mcp-tap 0.1.0')
     parser.add_argument('server_cmd', nargs='*',
                         help='目标 MCP server 启动命令（-- 之后的部分）')
@@ -45,10 +50,19 @@ def main() -> int:
         except (ValueError, OSError) as e:
             print(f'错误: {e}', file=sys.stderr)
             return 2
+        if args.json:
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+            return 0
         print(f'帧数: {info["frames"]}  时长: {info["duration_sec"]:.1f}s')
         print('方法分布:')
         for m, c in sorted(info['methods'].items(), key=lambda kv: -kv[1]):
             print(f'  {m:40} x{c}')
+        lat = info.get('latency') or {}
+        if lat.get('count'):
+            print(f'请求耗时: {lat["count"]} 次配对  '
+                  f'平均 {lat["avg_sec"]:.2f}s  最慢 {lat["max_sec"]:.2f}s')
+            for item in lat.get('slowest', []):
+                print(f'  {item["method"]:40} {item["sec"]:.2f}s')
         return 0
 
     if not args.server_cmd:
@@ -57,7 +71,8 @@ def main() -> int:
         return 2
 
     from .proxy import run_tap
-    return run_tap(args.server_cmd, quiet=args.quiet, record_path=args.record)
+    return run_tap(args.server_cmd, quiet=args.quiet, record_path=args.record,
+                   filter_substr=args.filter)
 
 
 if __name__ == '__main__':
