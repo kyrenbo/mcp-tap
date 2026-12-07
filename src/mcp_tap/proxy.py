@@ -95,7 +95,8 @@ class TapProxy:
         self.frames += 1
         self.renderer.render(frame)
         if self.recorder is not None:
-            self.recorder.record(raw, direction, frame.kind, frame.method or '')
+            self.recorder.record(raw, direction, frame.kind,
+                                 frame.method or '', msg_id=frame.msg_id)
 
     async def _shutdown(self):
         self._stopping = True
