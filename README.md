@@ -91,6 +91,22 @@ mcp-tap --summary session.jsonl
 
 JSONL 每行一帧（含相对时间戳/方向/原始报文），可直接喂给脚本做离线分析或按时间差回放。
 
+### 真回放（--replay）
+
+把录制的会话原样重放给目标 server——回归测试语义：server 改动后重放历史会话，每个请求「仍有响应」这个契约不能破：
+
+```bash
+# 录制历史会话 → 改动 server → 回放验证
+mcp-tap --replay session.jsonl -- python -m your_mcp_server
+# 回放完成: 5 帧  有响应 5
+# 退出码契约：无响应/未送达 → 1；全部正常 → 0
+mcp-tap --replay session.jsonl --json -- python -m your_mcp_server   # 机器可读摘要
+```
+
+- 只重放 C->S 帧（S->C 是 server 输出，重放无意义）
+- 按 id 等待每个请求的响应（`--per-request-timeout` 可调，默认 10s）
+- 通知（无 id）直接重放不需等待；server 提前退出标记「未送达」
+
 ## ⚙️ 工作原理
 
 ```
