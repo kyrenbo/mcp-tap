@@ -18,10 +18,11 @@ AI 客户端配置（让 Claude Desktop / Qoder 等经由 tap 启动你的 serve
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 
-from .recorder import summary_of
+from .recorder import load_recording, summary_of
 
 
 def main() -> int:
@@ -35,6 +36,10 @@ def main() -> int:
                         help='只录制不渲染（配合 --record 使用）')
     parser.add_argument('--summary', metavar='FILE',
                         help='查看录制文件摘要后退出')
+    parser.add_argument('--replay', metavar='FILE',
+                        help='把录制文件重放给目标 server（回归测试语义）')
+    parser.add_argument('--per-request-timeout', type=float, default=10.0,
+                        help='回放时每个请求的响应等待秒数（默认 10）')
     parser.add_argument('--json', action='store_true',
                         help='摘要以 JSON 输出（机器可读，配合 --summary 使用）')
     parser.add_argument('--filter', metavar='SUBSTR',
@@ -64,6 +69,35 @@ def main() -> int:
             for item in lat.get('slowest', []):
                 print(f'  {item["method"]:40} {item["sec"]:.2f}s')
         return 0
+
+    if args.replay:
+        if not args.server_cmd:
+            print('错误: --replay 需要目标 server 启动命令（-- 之后的部分）',
+                  file=sys.stderr)
+            return 2
+        try:
+            entries = load_recording(args.replay)
+        except (ValueError, OSError) as e:
+            print(f'错误: {e}', file=sys.stderr)
+            return 2
+
+        from .replay import replay_session, replay_summary
+
+        async def _run_replay():
+            return await replay_session(args.server_cmd, entries,
+                                        per_request_timeout=args.per_request_timeout)
+
+        results = asyncio.new_event_loop().run_until_complete(_run_replay())
+        s = replay_summary(results)
+        if args.json:
+            print(json.dumps(s, ensure_ascii=False, indent=2))
+        else:
+            print(f"回放完成: {s['total']} 帧  有响应 {s['responded']}")
+            for m in s['no_response']:
+                print(f'  ⚠ 无响应: {m}')
+            for m in s['unsent']:
+                print(f'  ✗ 未送达: {m}')
+        return 0 if not s['no_response'] and not s['unsent'] else 1
 
     if not args.server_cmd:
         parser.print_help()
