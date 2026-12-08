@@ -10,8 +10,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import contextlib
+import json
 
 
 async def replay_session(server_cmd: list, entries: list,
