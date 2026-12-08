@@ -49,3 +49,31 @@ class TestReplaySession:
         # server 不响应 → 全部 responded=False（但 sent=True）
         assert all(r['sent'] for r in results)
         assert all(not r['responded'] for r in results)
+
+
+class TestRecordReplayLoop:
+    def test_record_then_replay_roundtrip(self, tmp_path):
+        """录制 → 回放闭环：录下来的 C->S 帧能原样重放给 echo server"""
+        import os
+
+        from mcp_tap.recorder import Recorder, load_recording
+
+        echo = os.path.join(os.path.dirname(__file__), 'fixtures', 'echo_server.py')
+        rec = Recorder(str(tmp_path / 's.jsonl'))
+        rec.start()
+        rec.record('{"id":"1","method":"initialize","params":{}}', 'C->S',
+                   'request', 'initialize', msg_id='1')
+        rec.record('{"id":"1","result":{}}', 'S->C', 'response', '', msg_id='1')
+        rec.record('{"id":"2","method":"tools/call","params":{}}', 'C->S',
+                   'request', 'tools/call', msg_id='2')
+        rec.stop()
+
+        entries = load_recording(str(tmp_path / 's.jsonl'))
+        c2s = [e for e in entries if e['dir'] == 'C->S']
+        assert len(c2s) == 2
+
+        results = asyncio.run(replay_session(
+            ['python', echo], c2s, per_request_timeout=5.0))
+        assert len(results) == 2
+        assert all(r['sent'] for r in results)
+        assert sum(r['responded'] for r in results) == 2
